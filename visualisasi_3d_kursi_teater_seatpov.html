@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SeatPOV 3D - Simulasi Pandangan Kursi Teater</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans & Playfair Display -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                        serif: ['"Playfair Display"', 'serif'],
+                    },
+                    colors: {
+                        theater: {
+                            950: '#09090b',
+                            900: '#121216',
+                            850: '#18181f',
+                            800: '#22222b',
+                            gold: '#eab308',
+                            goldLight: '#fde047',
+                            crimson: '#dc2626',
+                            crimsonDark: '#991b1b'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #09090b;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            cursor: grab;
+        }
+
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        /* Custom scrollbar for seat map */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 4px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(234, 179, 8, 0.3);
+            border-radius: 4px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(234, 179, 8, 0.6);
+        }
+
+        /* Glassmorphism panels */
+        .glass-panel {
+            background: rgba(18, 18, 22, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+        }
+
+        .seat-btn {
+            transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .seat-btn:not(:disabled):hover {
+            transform: scale(1.2);
+            z-index: 10;
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.4); }
+            50% { box-shadow: 0 0 12px 3px rgba(234, 179, 8, 0.7); }
+        }
+        .seat-selected-glow {
+            animation: pulseGlow 2s infinite;
+        }
+    </style>
+</head>
+<body class="text-zinc-100 font-sans antialiased">
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen" class="fixed inset-0 z-50 bg-theater-950 flex flex-col items-center justify-center transition-opacity duration-700">
+        <div class="w-16 h-16 border-4 border-theater-800 border-t-theater-gold rounded-full animate-spin mb-4"></div>
+        <h2 class="font-serif text-2xl text-theater-gold font-bold tracking-wide">Grand Nusantara Theater</h2>
+        <p class="text-zinc-400 text-sm mt-1">Memuat auditorium 3D & kalibrasi sudut pandang...</p>
+    </div>
+
+    <!-- TOP NAVIGATION / HEADER HUD -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 pointer-events-none flex flex-wrap items-center justify-between gap-2">
+        <!-- Brand & Show Title -->
+        <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto flex items-center gap-3 shadow-2xl">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-theater-crimson to-theater-crimsonDark flex items-center justify-center border border-red-400/30 shadow-inner">
+                <i data-lucide="drama" class="w-5 h-5 text-amber-200"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-theater-gold/20 text-theater-gold border border-theater-gold/30">Live 3D View</span>
+                    <span class="text-xs text-zinc-400 hidden sm:inline">Sabtu, 20 Des • 19:30 WIB</span>
+                </div>
+                <h1 class="font-serif text-sm sm:text-base font-bold text-white leading-tight mt-0.5">Simfoni Malam Nusantara — Auditorium Utama</h1>
+            </div>
+        </div>
+
+        <!-- Environment & Camera Mode Controls -->
+        <div class="glass-panel rounded-2xl p-1.5 pointer-events-auto flex items-center gap-1.5 shadow-2xl">
+            <button id="btn-camera-mode" onclick="toggleCameraMode()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-theater-800 hover:bg-zinc-700 text-zinc-200 transition border border-white/5" title="Ganti Sudut Kamera">
+                <i data-lucide="video" class="w-4 h-4 text-theater-gold"></i>
+                <span id="txt-camera-mode">Mode Overview</span>
+            </button>
+
+            <button id="btn-curtain" onclick="toggleCurtain()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-theater-crimsonDark/80 hover:bg-theater-crimson text-white transition border border-red-400/20" title="Buka atau Tutup Tirai Panggung">
+                <i data-lucide="columns" class="w-4 h-4"></i>
+                <span id="txt-curtain" class="hidden md:inline">Tutup Tirai</span>
+            </button>
+
+            <button id="btn-lighting" onclick="toggleLighting()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-theater-800 hover:bg-zinc-700 text-amber-300 transition border border-white/5" title="Ubah Pencahayaan Gedung">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                <span id="txt-lighting" class="hidden md:inline">Lampu Show</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- HELPER HINT PILL (CENTER TOP) -->
+    <div id="drag-hint" class="fixed top-20 left-1/2 -translate-x-1/2 z-10 pointer-events-none transition-opacity duration-500">
+        <div class="bg-black/65 backdrop-blur-md border border-white/10 text-zinc-300 text-xs px-3.5 py-1.5 rounded-full flex items-center gap-2 shadow-lg">
+            <i data-lucide="move" class="w-3.5 h-3.5 text-theater-gold"></i>
+            <span>Geser layar untuk menoleh • Klik kursi di 3D atau Peta</span>
+        </div>
+    </div>
+
+    <!-- INTERACTIVE 2D SEAT MAP PANEL (LEFT / BOTTOM DRAWER ON MOBILE) -->
+    <aside id="seatmap-panel" class="fixed z-20 bottom-3 left-3 right-3 sm:right-auto sm:top-20 sm:bottom-4 sm:w-[340px] glass-panel rounded-2xl shadow-2xl flex flex-col transition-all duration-300 max-h-[46vh] sm:max-h-none">
+        <!-- Panel Header -->
+        <div class="p-3.5 border-b border-white/10 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-2">
+                <i data-lucide="layout-grid" class="w-4 h-4 text-theater-gold"></i>
+                <h2 class="text-sm font-bold text-white">Denah Kursi Auditorium</h2>
+            </div>
+            <button id="btn-toggle-map" onclick="toggleSeatMapDrawer()" class="sm:hidden text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-lg text-zinc-200 flex items-center gap-1">
+                <span id="txt-toggle-map">Sembunyikan</span>
+                <i id="icon-toggle-map" data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+
+        <!-- Collapsible Content -->
+        <div id="seatmap-body" class="p-3.5 overflow-y-auto custom-scroll flex-1 flex flex-col gap-3">
+            <!-- Legend -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-black/30 p-2 rounded-xl border border-white/5">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-emerald-500/80 border border-emerald-300/40 inline-block"></span>
+                    <span class="text-zinc-300">Tersedia</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-theater-gold border border-yellow-200 inline-block"></span>
+                    <span class="text-zinc-300">Dipilih (POV)</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-zinc-700 border border-zinc-600 inline-block"></span>
+                    <span class="text-zinc-500">Terjual</span>
+                </div>
+            </div>
+
+            <!-- Mini Stage Indicator -->
+            <div class="w-full py-1.5 rounded-t-2xl bg-gradient-to-b from-theater-crimson/50 to-transparent border-t-2 border-theater-crimson text-center">
+                <span class="text-[10px] font-bold tracking-[0.25em] text-red-200 uppercase">Panggung Utama</span>
+            </div>
+
+            <!-- Generated 2D Seat Map Container -->
+            <div id="seat-grid-container" class="flex flex-col gap-3 items-center pb-2">
+                <!-- Populated dynamically via JS -->
+            </div>
+
+            <!-- Zone Pricing Info -->
+            <div class="mt-auto pt-2 border-t border-white/10 grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                <div class="bg-amber-500/10 border border-amber-500/20 rounded-lg p-1.5">
+                    <div class="font-bold text-amber-400">VIP (A-C)</div>
+                    <div class="text-zinc-300 mt-0.5">Rp 1.500.000</div>
+                </div>
+                <div class="bg-sky-500/10 border border-sky-500/20 rounded-lg p-1.5">
+                    <div class="font-bold text-sky-400">Regular (D-G)</div>
+                    <div class="text-zinc-300 mt-0.5">Rp 850.000</div>
+                </div>
+                <div class="bg-purple-500/10 border border-purple-500/20 rounded-lg p-1.5">
+                    <div class="font-bold text-purple-400">Balkon (B1-B2)</div>
+                    <div class="text-zinc-300 mt-0.5">Rp 500.000</div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- SELECTED SEAT POV INFO & CHECKOUT CARD (BOTTOM RIGHT) -->
+    <section id="seat-info-card" class="fixed z-20 bottom-3 right-3 left-3 sm:left-auto sm:bottom-4 sm:w-[360px] glass-panel rounded-2xl p-4 shadow-2xl border border-theater-gold/25 transition-all duration-300 hidden sm:block">
+        <div class="flex items-start justify-between gap-2">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span id="info-zone-badge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/30">ZONA VIP</span>
+                    <span id="info-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300">Tersedia</span>
+                </div>
+                <h3 id="info-seat-title" class="text-lg font-bold text-white mt-1">Baris B • Kursi 6</h3>
+            </div>
+            <div class="text-right">
+                <span class="text-[11px] text-zinc-400 block">Harga Tiket</span>
+                <span id="info-seat-price" class="text-base font-bold text-theater-gold">Rp 1.500.000</span>
+            </div>
+        </div>
+
+        <!-- View Quality & Acoustic Metrics -->
+        <div class="mt-3 p-2.5 rounded-xl bg-black/40 border border-white/5 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between">
+                <span class="text-zinc-400 flex items-center gap-1.5"><i data-lucide="eye" class="w-3.5 h-3.5 text-theater-gold"></i> Kualitas Pandangan</span>
+                <span id="info-view-rating" class="font-semibold text-zinc-100">Sangat Dekat & Jelas</span>
+            </div>
+            <div class="flex items-center justify-between">
+                <span class="text-zinc-400 flex items-center gap-1.5"><i data-lucide="ruler" class="w-3.5 h-3.5 text-sky-400"></i> Jarak ke Panggung</span>
+                <span id="info-distance" class="font-semibold text-zinc-200">± 8.5 Meter</span>
+            </div>
+            <p id="info-view-desc" class="text-[11px] text-zinc-400 pt-1 border-t border-white/5 leading-relaxed">
+                Posisi ideal di tengah-depan lantai utama. Ekspresi pemain dan detail orkestra terlihat tanpa halangan.
+            </p>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="mt-3.5 flex items-center gap-2">
+            <button onclick="resetSeatHeadRotation()" class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10 transition" title="Luruskan Pandangan ke Panggung">
+                <i data-lucide="compass" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-book-seat" onclick="openCheckoutModal()" class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-theater-gold to-amber-500 hover:from-yellow-400 hover:to-amber-400 text-zinc-950 font-bold text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2">
+                <i data-lucide="ticket" class="w-4 h-4"></i>
+                <span>Pilih Kursi Ini</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- MOBILE COMPACT BOTTOM BAR (When seat map is collapsed or on small screens) -->
+    <div id="mobile-quick-bar" class="sm:hidden fixed top-[74px] right-3 z-20">
+        <button onclick="toggleMobileInfoCard()" class="glass-panel px-3 py-2 rounded-xl border border-theater-gold/40 shadow-xl flex items-center gap-2 text-xs">
+            <span id="mobile-seat-label" class="font-bold text-theater-gold">Kursi B-6</span>
+            <span class="text-zinc-400">|</span>
+            <span class="text-white font-semibold">Detail & Beli</span>
+        </button>
+    </div>
+
+    <!-- CHECKOUT CONFIRMATION MODAL -->
+    <div id="checkout-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel max-w-md w-full rounded-3xl p-6 border border-theater-gold/30 shadow-2xl transform transition-all">
+            <div class="flex items-center justify-between pb-4 border-b border-white/10">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-full bg-theater-gold/20 flex items-center justify-center text-theater-gold">
+                        <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-serif text-lg font-bold text-white">Konfirmasi Pilihan Kursi</h3>
+                        <p class="text-xs text-zinc-400">Simulasi Integrasi Sistem Tiket</p>
+                    </div>
+                </div>
+                <button onclick="closeCheckoutModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="py-4 space-y-3 text-sm">
+                <div class="bg-black/40 p-3.5 rounded-2xl border border-white/5 space-y-2">
+                    <div class="flex justify-between">
+                        <span class="text-zinc-400">Pertunjukan</span>
+                        <span class="font-semibold text-white text-right">Simfoni Malam Nusantara</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-zinc-400">Kategori / Zona</span>
+                        <span id="modal-zone" class="font-semibold text-amber-400">VIP Orchestra</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-zinc-400">Nomor Kursi</span>
+                        <span id="modal-seat" class="font-bold text-white">Baris B • Kursi 6</span>
+                    </div>
+                    <div class="flex justify-between pt-2 border-t border-white/10">
+                        <span class="text-zinc-300 font-medium">Total Pembayaran</span>
+                        <span id="modal-price" class="font-bold text-lg text-theater-gold">Rp 1.500.000</span>
+                    </div>
+                </div>
+                <p class="text-xs text-zinc-400 leading-relaxed">
+                    Anda telah memverifikasi sudut pandang 3D dari kursi ini. Tiket akan dikunci selama 10 menit untuk proses pembayaran.
+                </p>
+            </div>
+
+            <div class="flex gap-2.5 pt-2">
+                <button onclick="closeCheckoutModal()" class="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-semibold border border-white/10 transition">
+                    Coba Kursi Lain
+                </button>
+                <button onclick="confirmBookingSimulation()" class="flex-1 py-2.5 rounded-xl bg-theater-gold hover:bg-yellow-400 text-zinc-950 text-xs font-bold transition shadow-lg shadow-amber-500/20">
+                    Lanjut ke Pembayaran
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast-notification" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold transition-all duration-300 opacity-0 translate-y-6 pointer-events-none">
+        <i data-lucide="sparkles" class="w-4 h-4"></i>
+        <span id="toast-message">Kursi berhasil ditambahkan ke keranjang!</span>
+    </div>
+
+    <script>
+        // Initialize Lucide Icons
+        lucide.createIcons();
+
+        // ==========================================
+        // 1. DATA KONFIGURASI KURSI & ZONA TEATER
+        // ==========================================
+        const ZONES = {
+            VIP: {
+                id: 'VIP',
+                name: 'VIP Orchestra',
+                price: 1500000,
+                priceFormatted: 'Rp 1.500.000',
+                badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-400/30',
+                seatColorHex: 0xb91c1c, // Crimson Velvet
+                rating: 'Pandangan Prima (Sangat Dekat)',
+                desc: 'Baris terdepan dekat panggung. Detail ekspresi pemain, kostum, dan tata cahaya panggung terlihat sangat tajam.'
+            },
+            REGULAR: {
+                id: 'REGULAR',
+                name: 'Regular Orchestra',
+                price: 850000,
+                priceFormatted: 'Rp 850.000',
+                badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-400/30',
+                seatColorHex: 0x991b1b,
+                rating: 'Pandangan Seimbang & Akustik Optimal',
+                desc: 'Posisi tengah auditorium yang memberikan keseimbangan visual seluruh panggung serta kualitas suara akustik terbaik.'
+            },
+            BALCONY: {
+                id: 'BALCONY',
+                name: 'Balcony / Mezzanine',
+                price: 500000,
+                priceFormatted: 'Rp 500.000',
+                badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-400/30',
+                seatColorHex: 0x7f1d1d,
+                rating: 'Pandangan Panorama dari Atas',
+                desc: 'Sudut pandang tinggi dari lantai balkon. Sangat cocok untuk menikmati formasi koreografi dan tata panggung secara menyeluruh.'
+            }
+        };
+
+        // Definisi baris kursi (Floor & Balcony)
+        // Z negatif = mendekati panggung (panggung di z = -14)
+        const ROW_CONFIGS = [
+            // VIP Tier (Floor)
+            { row: 'A', zone: 'VIP', count: 10, z: -6.5, y: 0.2, tier: 'floor', dist: '7.5 Meter' },
+            { row: 'B', zone: 'VIP', count: 12, z: -4.8, y: 0.45, tier: 'floor', dist: '9.2 Meter' },
+            { row: 'C', zone: 'VIP', count: 12, z: -3.1, y: 0.7, tier: 'floor', dist: '10.9 Meter' },
+            // Regular Tier (Floor - sloped)
+            { row: 'D', zone: 'REGULAR', count: 14, z: -1.2, y: 1.0, tier: 'floor', dist: '12.8 Meter' },
+            { row: 'E', zone: 'REGULAR', count: 14, z: 0.5, y: 1.35, tier: 'floor', dist: '14.5 Meter' },
+            { row: 'F', zone: 'REGULAR', count: 14, z: 2.2, y: 1.7, tier: 'floor', dist: '16.2 Meter' },
+            { row: 'G', zone: 'REGULAR', count: 14, z: 3.9, y: 2.05, tier: 'floor', dist: '17.9 Meter' },
+            // Balcony Tier (Elevated Mezzanine)
+            { row: 'B1', zone: 'BALCONY', count: 14, z: 1.8, y: 6.2, tier: 'balcony', dist: '16.8 Meter (Atas)' },
+            { row: 'B2', zone: 'BALCONY', count: 14, z: 3.6, y: 6.8, tier: 'balcony', dist: '18.6 Meter (Atas)' }
+        ];
+
+        // Simulasi kursi yang sudah terjual (Sold)
+        const SOLD_SEATS = new Set([
+            'A-5', 'A-6', 'B-4', 'B-9', 'C-7', 'C-8',
+            'D-6', 'D-7', 'E-3', 'E-11', 'F-8', 'G-5', 'G-6',
+            'B1-7', 'B1-8', 'B2-4'
+        ]);
+
+        let allSeats = []; // Menyimpan data semua kursi beserta referensi 3D mesh-nya
+        let selectedSeat = null;
+
+        // ==========================================
+        // 2. INISIALISASI THREE.JS SCENE & RENDERER
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x07070a);
+        scene.fog = new THREE.FogExp2(0x07070a, 0.016);
+
+        const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 120);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        // ==========================================
+        // 3. TEKSTUR PROSEDURAL (KANVAS PANGGUNG & KARPET)
+        // ==========================================
+        function createStageBackdropTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Background Gradient (Dramatic Concert Stage)
+            const grad = ctx.createRadialGradient(512, 260, 40, 512, 260, 520);
+            grad.addColorStop(0, '#4c1d95'); // Deep violet glow
+            grad.addColorStop(0.45, '#1e1b4b'); // Midnight indigo
+            grad.addColorStop(1, '#09090b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 1024, 512);
+
+            // Light rays on backdrop
+            ctx.save();
+            ctx.globalAlpha = 0.18;
+            for (let i = -3; i <= 3; i++) {
+                ctx.beginPath();
+                ctx.moveTo(512 + i * 90, 0);
+                ctx.lineTo(512 + i * 240 - 80, 512);
+                ctx.lineTo(512 + i * 240 + 80, 512);
+                ctx.closePath();
+                ctx.fillStyle = '#fde047';
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Decorative Golden Arch / Motif Nusantara
+            ctx.strokeStyle = 'rgba(234, 179, 8, 0.55)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(48, 36, 928, 440);
+            ctx.strokeStyle = 'rgba(234, 179, 8, 0.25)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(62, 50, 900, 412);
+
+            // Center Emblem / Performance Title
+            ctx.fillStyle = '#fde047';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('GRAND NUSANTARA ORCHESTRA & MUSICAL', 512, 185);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 54px Georgia, serif';
+            ctx.fillText('SIMFONI MALAM NUSANTARA', 512, 255);
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '20px sans-serif';
+            ctx.fillText('Panggung Utama • Tata Cahaya & Akustik Penuh', 512, 305);
+
+            // Silhouette of orchestra / performers on screen
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.75)';
+            for (let x = 180; x <= 840; x += 55) {
+                const h = 45 + Math.sin(x) * 15;
+                ctx.beginPath();
+                ctx.arc(x, 435 - h, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillRect(x - 14, 435 - h + 10, 28, h);
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        function createWoodTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#3b1f14';
+            ctx.fillRect(0, 0, 256, 256);
+
+            for (let i = 0; i < 32; i++) {
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
+                ctx.fillRect(0, i * 8, 256, 4);
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(6, 4);
+            return tex;
+        }
+
+        // ==========================================
+        // 4. MEMBANGUN ARSITEKTUR GEDUNG TEATER 3D
+        // ==========================================
+        const theaterGroup = new THREE.Group();
+        scene.add(theaterGroup);
+
+        // Materials
+        const darkWallMat = new THREE.MeshStandardMaterial({ color: 0x14141a, roughness: 0.85, metalness: 0.1 });
+        const acousticPanelMat = new THREE.MeshStandardMaterial({ color: 0x261c1a, roughness: 0.7, metalness: 0.15 });
+        const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.8 });
+        const carpetMat = new THREE.MeshStandardMaterial({ color: 0x2a0a0e, roughness: 0.95 });
+        const stageWoodMat = new THREE.MeshStandardMaterial({ map: createWoodTexture(), roughness: 0.45, metalness: 0.1 });
+        const velvetCurtainMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.75, side: THREE.DoubleSide });
+
+        // A. PANGGUNG (STAGE) & ORCHESTRA PIT
+        const stageGroup = new THREE.Group();
+        theaterGroup.add(stageGroup);
+
+        // Lantai Panggung Utama (z = -15.5 sampai -9.5, tinggi y = 1.35)
+        const stageFloor = new THREE.Mesh(new THREE.BoxGeometry(22, 1.35, 7.5), stageWoodMat);
+        stageFloor.position.set(0, 0.675, -13.2);
+        stageFloor.receiveShadow = true;
+        stageGroup.add(stageFloor);
+
+        // Bibir Panggung Emas (Stage Apron Trim)
+        const stageLip = new THREE.Mesh(new THREE.BoxGeometry(22.2, 0.15, 0.25), goldTrimMat);
+        stageLip.position.set(0, 1.32, -9.45);
+        stageGroup.add(stageLip);
+
+        // Orchestra Pit (Cekungan di depan panggung)
+        const pitWall = new THREE.Mesh(new THREE.BoxGeometry(16, 0.8, 1.4), darkWallMat);
+        pitWall.position.set(0, 0.4, -8.7);
+        stageGroup.add(pitWall);
+
+        // Layar LED / Backdrop Pertunjukan di Panggung
+        const backdropGeo = new THREE.PlaneGeometry(16.5, 8.2);
+        const backdropMat = new THREE.MeshStandardMaterial({
+            map: createStageBackdropTexture(),
+            emissive: 0xffffff,
+            emissiveMap: createStageBackdropTexture(),
+            emissiveIntensity: 0.65,
+            roughness: 0.4
+        });
+        const backdropMesh = new THREE.Mesh(backdropGeo, backdropMat);
+        backdropMesh.position.set(0, 5.6, -16.4);
+        stageGroup.add(backdropMesh);
+
+        // Bingkai Proscenium Arch (Bingkai Megah Panggung)
+        const prosceniumTop = new THREE.Mesh(new THREE.BoxGeometry(21, 2.2, 1.2), acousticPanelMat);
+        prosceniumTop.position.set(0, 10.6, -9.8);
+        stageGroup.add(prosceniumTop);
+
+        const prosceniumGoldTop = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.25, 1.3), goldTrimMat);
+        prosceniumGoldTop.position.set(0, 9.5, -9.8);
+        stageGroup.add(prosceniumGoldTop);
+
+        [-9.8, 9.8].forEach(xPos => {
+            const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.8, 11.5, 1.4), acousticPanelMat);
+            pillar.position.set(xPos, 5.75, -9.8);
+            stageGroup.add(pillar);
+
+            const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 10.5, 1.45), goldTrimMat);
+            goldStrip.position.set(xPos > 0 ? xPos - 0.85 : xPos + 0.85, 5.5, -9.8);
+            stageGroup.add(goldStrip);
+        });
+
+        // Prop Panggung (Grand Piano & Stand Musik) untuk referensi skala nyata
+        const pianoGroup = new THREE.Group();
+        const pianoBody = new THREE.Mesh(
+            new THREE.BoxGeometry(1.8, 0.5, 2.3),
+            new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.15, metalness: 0.6 })
+        );
+        pianoBody.position.y = 0.85;
+        pianoBody.castShadow = true;
+        pianoGroup.add(pianoBody);
+        [[-0.7, -0.9], [0.7, -0.9], [0, 0.9]].forEach(([lx, lz]) => {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 0.7), goldTrimMat);
+            leg.position.set(lx, 0.35, lz);
+            pianoGroup.add(leg);
+        });
+        pianoGroup.position.set(-2.5, 1.35, -12.5);
+        pianoGroup.rotation.y = 0.45;
+        stageGroup.add(pianoGroup);
+
+        // B. TIRAI PANGGUNG MERAH (ANIMATED CURTAINS)
+        let curtainOpen = true;
+        let curtainTargetScale = 0.16; // 0.16 = terbuka di pinggir, 1.0 = tertutup penuh
+
+        function createPleatedCurtain() {
+            const group = new THREE.Group();
+            const pleats = 16;
+            const totalW = 9.2;
+            const pleatW = totalW / pleats;
+            for (let i = 0; i < pleats; i++) {
+                const geo = new THREE.CylinderGeometry(pleatW * 0.55, pleatW * 0.55, 8.6, 10, 1, false, 0, Math.PI);
+                const mesh = new THREE.Mesh(geo, velvetCurtainMat);
+                mesh.position.set((i + 0.5) * pleatW, 4.3, 0);
+                mesh.castShadow = true;
+                group.add(mesh);
+            }
+            return group;
+        }
+
+        const leftCurtain = createPleatedCurtain();
+        leftCurtain.position.set(-9.1, 1.35, -10.1);
+        leftCurtain.scale.x = curtainTargetScale;
+        stageGroup.add(leftCurtain);
+
+        const rightCurtain = createPleatedCurtain();
+        rightCurtain.position.set(9.1, 1.35, -10.1);
+        rightCurtain.scale.x = -curtainTargetScale;
+        stageGroup.add(rightCurtain);
+
+        // Valance (Tirai Atas Panggung)
+        const valance = new THREE.Mesh(new THREE.BoxGeometry(18.6, 1.3, 0.4), velvetCurtainMat);
+        valance.position.set(0, 9.1, -10.0);
+        stageGroup.add(valance);
+
+        // C. LANTAI AUDITORIUM BERTINGKAT & BALKON
+        // Lantai Dasar Miring (Tiered Floor)
+        ROW_CONFIGS.filter(r => r.tier === 'floor').forEach((cfg) => {
+            const stepPlatform = new THREE.Mesh(new THREE.BoxGeometry(22, cfg.y + 0.5, 1.8), carpetMat);
+            stepPlatform.position.set(0, (cfg.y - 0.5) / 2, cfg.z);
+            stepPlatform.receiveShadow = true;
+            theaterGroup.add(stepPlatform);
+
+            // Lampu LED strip kecil di tangga lorong (Aisle Lights)
+            [-1.1, 1.1].forEach(aisleX => {
+                const strip = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.35, 0.04, 0.08),
+                    new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+                );
+                strip.position.set(aisleX, cfg.y + 0.01, cfg.z - 0.85);
+                theaterGroup.add(strip);
+            });
+        });
+
+        // Struktur Lantai Balkon (Mezzanine)
+        const balconyGroup = new THREE.Group();
+        theaterGroup.add(balconyGroup);
+
+        const balconyDeck1 = new THREE.Mesh(new THREE.BoxGeometry(22, 0.7, 2.4), carpetMat);
+        balconyDeck1.position.set(0, 5.85, 1.8);
+        balconyDeck1.receiveShadow = true;
+        balconyGroup.add(balconyDeck1);
+
+        const balconyDeck2 = new THREE.Mesh(new THREE.BoxGeometry(22, 1.3, 2.4), carpetMat);
+        balconyDeck2.position.set(0, 6.15, 3.6);
+        balconyDeck2.receiveShadow = true;
+        balconyGroup.add(balconyDeck2);
+
+        // Pagar Balkon Kaca & Emas (Balcony Railing)
+        const balconyWallFront = new THREE.Mesh(new THREE.BoxGeometry(21.8, 0.85, 0.25), acousticPanelMat);
+        balconyWallFront.position.set(0, 6.25, 0.65);
+        balconyGroup.add(balconyWallFront);
+
+        const balconyRailGold = new THREE.Mesh(new THREE.BoxGeometry(21.9, 0.1, 0.32), goldTrimMat);
+        balconyRailGold.position.set(0, 6.72, 0.65);
+        balconyGroup.add(balconyRailGold);
+
+        // Dinding Samping, Belakang & Plafon Auditorium
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.8, 14, 26), darkWallMat);
+        leftWall.position.set(-11.4, 7, -4);
+        theaterGroup.add(leftWall);
+
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.8, 14, 26), darkWallMat);
+        rightWall.position.set(11.4, 7, -4);
+        theaterGroup.add(rightWall);
+
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(23.5, 14, 0.8), darkWallMat);
+        backWall.position.set(0, 7, 6.5);
+        theaterGroup.add(backWall);
+
+        const ceiling = new THREE.Mesh(new THREE.BoxGeometry(23.5, 0.8, 26), darkWallMat);
+        ceiling.position.set(0, 13.5, -4);
+        theaterGroup.add(ceiling);
+
+        // Panel Akustik Emas di Dinding Samping
+        for (let z = -7; z <= 3; z += 3.2) {
+            [-10.9, 10.9].forEach(x => {
+                const panel = new THREE.Mesh(new THREE.BoxGeometry(0.15, 6.5, 1.8), acousticPanelMat);
+                panel.position.set(x, 5.5, z);
+                theaterGroup.add(panel);
+
+                const trim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 6.6, 0.08), goldTrimMat);
+                trim.position.set(x, 5.5, z - 0.9);
+                theaterGroup.add(trim);
+            });
+        }
+
+        // ==========================================
+        // 5. MEMBANGUN KURSI TEATER 3D INTERAKTIF
+        // ==========================================
+        const interactiveSeatMeshes = []; // Untuk Raycasting klik 3D
+
+        // Geometri bersama agar performa sangat ringan (60 FPS)
+        const cushionGeo = new THREE.BoxGeometry(0.54, 0.14, 0.52);
+        const backrestGeo = new THREE.BoxGeometry(0.54, 0.68, 0.12);
+        const armrestGeo = new THREE.BoxGeometry(0.08, 0.32, 0.48);
+
+        const armrestMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4, metalness: 0.5 });
+        const soldSeatMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.8 });
+
+        function buildTheaterSeats() {
+            const seatSpacingX = 0.72;
+            const centerAisleGap = 1.1; // Lorong tengah
+
+            ROW_CONFIGS.forEach((rowCfg) => {
+                const zoneInfo = ZONES[rowCfg.zone];
+                const halfCount = rowCfg.count / 2;
+
+                for (let i = 1; i <= rowCfg.count; i++) {
+                    const seatId = `${rowCfg.row}-${i}`;
+                    const isSold = SOLD_SEATS.has(seatId);
+
+                    // Hitung posisi X dengan lorong di tengah
+                    let xPos = 0;
+                    if (i <= halfCount) {
+                        // Sisi kiri (dari sudut pandang penonton)
+                        const idxFromCenter = halfCount - i;
+                        xPos = -(centerAisleGap / 2 + 0.4 + idxFromCenter * seatSpacingX);
+                    } else {
+                        // Sisi kanan
+                        const idxFromCenter = i - halfCount - 1;
+                        xPos = (centerAisleGap / 2 + 0.4 + idxFromCenter * seatSpacingX);
+                    }
+
+                    // Sedikit melengkung menghadap ke pusat panggung (Curved Auditorium Seating)
+                    const curveZOffset = Math.abs(xPos) * 0.06;
+                    const finalZ = rowCfg.z - curveZOffset;
+                    const finalY = rowCfg.y;
+
+                    // Buat Grup Kursi 3D
+                    const seatGroup = new THREE.Group();
+                    seatGroup.position.set(xPos, finalY, finalZ);
+
+                    // Arahkan kursi sedikit menghadap ke tengah panggung (0, y, -12)
+                    const angleToStage = Math.atan2(-xPos, -12 - finalZ);
+                    seatGroup.rotation.y = angleToStage * 0.45;
+
+                    const seatMat = isSold
+                        ? soldSeatMat
+                        : new THREE.MeshStandardMaterial({
+                            color: zoneInfo.seatColorHex,
+                            roughness: 0.65,
+                            metalness: 0.1
+                        });
+
+                    // Dudukan
+                    const cushion = new THREE.Mesh(cushionGeo, seatMat);
+                    cushion.position.set(0, 0.42, 0);
+                    cushion.castShadow = true;
+                    cushion.receiveShadow = true;
+                    seatGroup.add(cushion);
+
+                    // Sandaran
+                    const backrest = new THREE.Mesh(backrestGeo, seatMat);
+                    backrest.position.set(0, 0.76, 0.22);
+                    backrest.rotation.x = -0.12;
+                    backrest.castShadow = true;
+                    seatGroup.add(backrest);
+
+                    // Sandaran Tangan Kiri & Kanan
+                    [-0.29, 0.29].forEach(ax => {
+                        const arm = new THREE.Mesh(armrestGeo, armrestMat);
+                        arm.position.set(ax, 0.56, 0.02);
+                        seatGroup.add(arm);
+                    });
+
+                    // Simpan metadata kursi di userData untuk Raycaster
+                    const seatData = {
+                        id: seatId,
+                        row: rowCfg.row,
+                        number: i,
+                        zoneKey: rowCfg.zone,
+                        zone: zoneInfo,
+                        tier: rowCfg.tier,
+                        dist: rowCfg.dist,
+                        isSold: isSold,
+                        position: new THREE.Vector3(xPos, finalY, finalZ),
+                        // Posisi mata penonton saat duduk di kursi ini (eye-level ~ 1.15m di atas lantai kursi)
+                        eyePosition: new THREE.Vector3(xPos, finalY + 1.15, finalZ + 0.05),
+                        meshGroup: seatGroup,
+                        cushionMesh: cushion,
+                        backrestMesh: backrest,
+                        material: seatMat
+                    };
+
+                    cushion.userData = { seatData };
+                    backrest.userData = { seatData };
+                    interactiveSeatMeshes.push(cushion, backrest);
+
+                    theaterGroup.add(seatGroup);
+                    allSeats.push(seatData);
+                }
+            });
+        }
+
+        buildTheaterSeats();
+
+        // ==========================================
+        // 6. PENCAHAYAAN TEATER (SHOW VS HOUSE LIGHTS)
+        // ==========================================
+        let isShowLighting = true;
+
+        const ambientLight = new THREE.AmbientLight(0x2a2438, 0.55);
+        scene.add(ambientLight);
+
+        // Lampu Utama Gedung (House Lights - Redup saat pertunjukan dimulai)
+        const houseLight1 = new THREE.PointLight(0xffedd5, 0.35, 35);
+        houseLight1.position.set(0, 11.5, -2);
+        scene.add(houseLight1);
+
+        const houseLight2 = new THREE.PointLight(0xffedd5, 0.35, 35);
+        houseLight2.position.set(0, 11.5, 4);
+        scene.add(houseLight2);
+
+        // Lampu Sorot Panggung (Stage Spotlights)
+        const stageSpotCenter = new THREE.SpotLight(0xfef08a, 2.4, 30, Math.PI / 4, 0.5, 1);
+        stageSpotCenter.position.set(0, 11.5, -6);
+        stageSpotCenter.target.position.set(0, 1.35, -13);
+        stageSpotCenter.castShadow = true;
+        scene.add(stageSpotCenter);
+        scene.add(stageSpotCenter.target);
+
+        const stageSpotLeft = new THREE.SpotLight(0xc084fc, 1.8, 28, Math.PI / 5, 0.6, 1);
+        stageSpotLeft.position.set(-6, 10.5, -7);
+        stageSpotLeft.target.position.set(-2, 1.35, -13);
+        scene.add(stageSpotLeft);
+        scene.add(stageSpotLeft.target);
+
+        const stageSpotRight = new THREE.SpotLight(0x38bdf8, 1.8, 28, Math.PI / 5, 0.6, 1);
+        stageSpotRight.position.set(6, 10.5, -7);
+        stageSpotRight.target.position.set(2, 1.35, -13);
+        scene.add(stageSpotRight);
+        scene.add(stageSpotRight.target);
+
+        // ==========================================
+        // 7. KONTROL KAMERA, TRANSISI POV & HEAD LOOK
+        // ==========================================
+        let cameraMode = 'POV'; // 'POV' atau 'OVERVIEW'
+        const targetCamPos = new THREE.Vector3(0, 2.5, 0);
+        const currentCamPos = new THREE.Vector3(0, 8.5, 6.0);
+
+        // Rotasi kepala penonton saat duduk (Yaw = tengok kiri/kanan, Pitch = dongak/tunduk)
+        let baseYaw = 0;
+        let basePitch = 0;
+        let userYawOffset = 0;
+        let userPitchOffset = 0;
+        let targetFov = 58;
+
+        // Overview Camera Orbit angles
+        let overviewYaw = 0;
+        let overviewPitch = -0.32;
+        let overviewDist = 17.5;
+
+        // Pointer / Touch Drag Handling
+        let isDragging = false;
+        let dragMoved = false;
+        let prevPointerX = 0;
+        let prevPointerY = 0;
+
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+
+        function onPointerDown(e) {
+            isDragging = true;
+            dragMoved = false;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            prevPointerX = clientX;
+            prevPointerY = clientY;
+        }
+
+        function onPointerMove(e) {
+            if (!isDragging) return;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            const deltaX = clientX - prevPointerX;
+            const deltaY = clientY - prevPointerY;
+
+            if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
+                dragMoved = true;
+                // Sembunyikan hint saat user mulai menggeser kamera
+                document.getElementById('drag-hint').style.opacity = '0';
+            }
+
+            if (cameraMode === 'POV') {
+                // Batas menoleh realistis manusia saat duduk (-75° s/d +75° horizontal, -35° s/d +45° vertikal)
+                userYawOffset += deltaX * 0.0032;
+                userPitchOffset += deltaY * 0.0028;
+
+                userYawOffset = Math.max(-1.3, Math.min(1.3, userYawOffset));
+                userPitchOffset = Math.max(-0.6, Math.min(0.75, userPitchOffset));
+            } else {
+                // Mode Overview Orbit
+                overviewYaw -= deltaX * 0.004;
+                overviewPitch -= deltaY * 0.003;
+                overviewPitch = Math.max(-0.85, Math.min(-0.08, overviewPitch));
+            }
+
+            prevPointerX = clientX;
+            prevPointerY = clientY;
+        }
+
+        function onPointerUp(e) {
+            isDragging = false;
+            // Jika hanya klik (bukan drag), cek apakah user mengklik kursi 3D di layar
+            if (!dragMoved) {
+                const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+                const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+                handle3DSeatClick(clientX, clientY);
+            }
+        }
+
+        function onWheel(e) {
+            e.preventDefault();
+            if (cameraMode === 'POV') {
+                targetFov += e.deltaY * 0.025;
+                targetFov = Math.max(38, Math.min(68, targetFov));
+            } else {
+                overviewDist += e.deltaY * 0.012;
+                overviewDist = Math.max(9, Math.min(23, overviewDist));
+            }
+        }
+
+        container.addEventListener('mousedown', onPointerDown);
+        window.addEventListener('mousemove', onPointerMove);
+        window.addEventListener('mouseup', onPointerUp);
+
+        container.addEventListener('touchstart', onPointerDown, { passive: true });
+        window.addEventListener('touchmove', onPointerMove, { passive: true });
+        window.addEventListener('touchend', onPointerUp);
+        container.addEventListener('wheel', onWheel, { passive: false });
+
+        function handle3DSeatClick(clientX, clientY) {
+            pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+            pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(pointerNDC, camera);
+            const intersects = raycaster.intersectObjects(interactiveSeatMeshes, false);
+
+            if (intersects.length > 0) {
+                const clickedSeat = intersects[0].object.userData.seatData;
+                if (clickedSeat) {
+                    selectSeat(clickedSeat.id);
+                }
+            }
+        }
+
+        // ==========================================
+        // 8. LOGIKA PEMILIHAN KURSI & UPDATE UI
+        // ==========================================
+        function selectSeat(seatId) {
+            const seat = allSeats.find(s => s.id === seatId);
+            if (!seat) return;
+
+            // Kembalikan warna kursi sebelumnya
+            if (selectedSeat && !selectedSeat.isSold) {
+                selectedSeat.material.color.setHex(selectedSeat.zone.seatColorHex);
+                selectedSeat.material.emissive.setHex(0x000000);
+            }
+
+            selectedSeat = seat;
+
+            // Highlight kursi yang dipilih di 3D
+            if (!seat.isSold) {
+                seat.material.color.setHex(0xeab308); // Emas terang
+                seat.material.emissive.setHex(0x713f12);
+            }
+
+            // Pindahkan kamera ke mode POV kursi tersebut
+            cameraMode = 'POV';
+            updateCameraModeButtonUI();
+
+            targetCamPos.copy(seat.eyePosition);
+
+            // Hitung sudut pandang alami menuju pusat panggung (0, 3.6, -12.5)
+            const stageCenter = new THREE.Vector3(0, 3.6, -12.5);
+            const dir = new THREE.Vector3().subVectors(stageCenter, seat.eyePosition).normalize();
+
+            baseYaw = Math.atan2(-dir.x, -dir.z);
+            basePitch = Math.asin(dir.y);
+            userYawOffset = 0;
+            userPitchOffset = 0;
+            targetFov = 58;
+
+            // Update Peta 2D & Kartu Info
+            render2DSeatMap();
+            updateInfoCard(seat);
+        }
+
+        function resetSeatHeadRotation() {
+            userYawOffset = 0;
+            userPitchOffset = 0;
+            targetFov = 58;
+            if (cameraMode !== 'POV' && selectedSeat) {
+                selectSeat(selectedSeat.id);
+            }
+        }
+
+        function toggleCameraMode() {
+            if (cameraMode === 'POV') {
+                cameraMode = 'OVERVIEW';
+            } else {
+                cameraMode = 'POV';
+                if (selectedSeat) {
+                    targetCamPos.copy(selectedSeat.eyePosition);
+                }
+            }
+            updateCameraModeButtonUI();
+        }
+
+        function updateCameraModeButtonUI() {
+            const txt = document.getElementById('txt-camera-mode');
+            const btn = document.getElementById('btn-camera-mode');
+            if (cameraMode === 'POV') {
+                txt.textContent = 'Mode Overview';
+                btn.classList.remove('bg-theater-gold', 'text-zinc-950');
+                btn.classList.add('bg-theater-800', 'text-zinc-200');
+            } else {
+                txt.textContent = 'Kembali ke POV Kursi';
+                btn.classList.remove('bg-theater-800', 'text-zinc-200');
+                btn.classList.add('bg-theater-gold', 'text-zinc-950');
+            }
+        }
+
+        function toggleCurtain() {
+            curtainOpen = !curtainOpen;
+            curtainTargetScale = curtainOpen ? 0.16 : 1.02;
+            document.getElementById('txt-curtain').textContent = curtainOpen ? 'Tutup Tirai' : 'Buka Tirai';
+        }
+
+        function toggleLighting() {
+            isShowLighting = !isShowLighting;
+            const txt = document.getElementById('txt-lighting');
+            if (isShowLighting) {
+                txt.textContent = 'Lampu Show';
+                ambientLight.intensity = 0.55;
+                houseLight1.intensity = 0.35;
+                houseLight2.intensity = 0.35;
+                stageSpotCenter.intensity = 2.4;
+                stageSpotLeft.intensity = 1.8;
+                stageSpotRight.intensity = 1.8;
+                backdropMat.emissiveIntensity = 0.65;
+            } else {
+                txt.textContent = 'Lampu Gedung';
+                ambientLight.intensity = 1.35;
+                houseLight1.intensity = 1.6;
+                houseLight2.intensity = 1.6;
+                stageSpotCenter.intensity = 0.7;
+                stageSpotLeft.intensity = 0.4;
+                stageSpotRight.intensity = 0.4;
+                backdropMat.emissiveIntensity = 0.25;
+            }
+        }
+
+        // ==========================================
+        // 9. RENDER PETA KURSI 2D INTERAKTIF
+        // ==========================================
+        function render2DSeatMap() {
+            const gridContainer = document.getElementById('seat-grid-container');
+            gridContainer.innerHTML = '';
+
+            let lastTier = '';
+
+            ROW_CONFIGS.forEach((rowCfg) => {
+                // Pembatas Balkon di Peta 2D
+                if (rowCfg.tier === 'balcony' && lastTier !== 'balcony') {
+                    const divider = document.createElement('div');
+                    divider.className = 'w-full text-center text-[10px] font-bold tracking-widest text-purple-300 bg-purple-950/50 border-y border-purple-500/30 py-1 mt-1 uppercase';
+                    divider.textContent = 'Lantai 2 • Balkon / Mezzanine';
+                    gridContainer.appendChild(divider);
+                }
+                lastTier = rowCfg.tier;
+
+                const rowEl = document.createElement('div');
+                rowEl.className = 'flex items-center justify-center gap-1 w-full';
+
+                // Label Baris Kiri
+                const labelLeft = document.createElement('span');
+                labelLeft.className = 'w-5 text-[10px] font-bold text-zinc-400 text-right pr-1 shrink-0';
+                labelLeft.textContent = rowCfg.row;
+                rowEl.appendChild(labelLeft);
+
+                const half = rowCfg.count / 2;
+
+                for (let i = 1; i <= rowCfg.count; i++) {
+                    // Lorong tengah
+                    if (i === half + 1) {
+                        const aisle = document.createElement('div');
+                        aisle.className = 'w-2.5 shrink-0';
+                        rowEl.appendChild(aisle);
+                    }
+
+                    const seatId = `${rowCfg.row}-${i}`;
+                    const isSold = SOLD_SEATS.has(seatId);
+                    const isSelected = selectedSeat && selectedSeat.id === seatId;
+
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.textContent = i;
+                    btn.title = isSold
+                        ? `Kursi ${seatId} (Terjual)`
+                        : `Lihat POV Kursi ${seatId} (${ZONES[rowCfg.zone].name})`;
+
+                    let btnStyle = 'w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-[4px] text-[8px] sm:text-[9px] font-bold flex items-center justify-center seat-btn ';
+
+                    if (isSelected) {
+                        btnStyle += 'bg-theater-gold text-zinc-950 border border-yellow-200 seat-selected-glow scale-110';
+                    } else if (isSold) {
+                        btnStyle += 'bg-zinc-800 text-zinc-600 border border-zinc-700/50 cursor-not-allowed';
+                    } else {
+                        // Warna berbeda tipis per zona agar informatif
+                        if (rowCfg.zone === 'VIP') {
+                            btnStyle += 'bg-emerald-500/85 hover:bg-emerald-400 text-zinc-950 border border-amber-300/60';
+                        } else if (rowCfg.zone === 'BALCONY') {
+                            btnStyle += 'bg-emerald-500/80 hover:bg-emerald-400 text-zinc-950 border border-purple-300/60';
+                        } else {
+                            btnStyle += 'bg-emerald-500/80 hover:bg-emerald-400 text-zinc-950 border border-emerald-300/40';
+                        }
+                    }
+
+                    btn.className = btnStyle;
+                    btn.onclick = () => selectSeat(seatId);
+                    rowEl.appendChild(btn);
+                }
+
+                // Label Baris Kanan
+                const labelRight = document.createElement('span');
+                labelRight.className = 'w-5 text-[10px] font-bold text-zinc-400 text-left pl-1 shrink-0';
+                labelRight.textContent = rowCfg.row;
+                rowEl.appendChild(labelRight);
+
+                gridContainer.appendChild(rowEl);
+            });
+        }
+
+        function updateInfoCard(seat) {
+            const zoneBadge = document.getElementById('info-zone-badge');
+            zoneBadge.textContent = seat.zone.name.toUpperCase();
+            zoneBadge.className = `text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${seat.zone.badgeClass}`;
+
+            const statusBadge = document.getElementById('info-status-badge');
+            const bookBtn = document.getElementById('btn-book-seat');
+
+            if (seat.isSold) {
+                statusBadge.textContent = 'Sudah Terjual';
+                statusBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-md bg-red-500/20 text-red-300';
+                bookBtn.disabled = true;
+                bookBtn.className = 'flex-1 py-2.5 px-4 rounded-xl bg-zinc-700 text-zinc-400 font-bold text-xs sm:text-sm cursor-not-allowed flex items-center justify-center gap-2';
+                bookBtn.innerHTML = '<span>Kursi Tidak Tersedia</span>';
+            } else {
+                statusBadge.textContent = 'Tersedia';
+                statusBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300';
+                bookBtn.disabled = false;
+                bookBtn.className = 'flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-theater-gold to-amber-500 hover:from-yellow-400 hover:to-amber-400 text-zinc-950 font-bold text-xs sm:text-sm shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2';
+                bookBtn.innerHTML = '<i data-lucide="ticket" class="w-4 h-4"></i><span>Pilih Kursi Ini</span>';
+                lucide.createIcons();
+            }
+
+            document.getElementById('info-seat-title').textContent = `Baris ${seat.row} • Kursi ${seat.number}`;
+            document.getElementById('info-seat-price').textContent = seat.zone.priceFormatted;
+            document.getElementById('info-view-rating').textContent = seat.zone.rating;
+            document.getElementById('info-distance').textContent = seat.dist;
+            document.getElementById('info-view-desc').textContent = seat.zone.desc;
+            document.getElementById('mobile-seat-label').textContent = `Kursi ${seat.id}`;
+        }
+
+        // ==========================================
+        // 10. KONTROL UI DRAWER & MODAL CHECKOUT
+        // ==========================================
+        let isMapExpanded = true;
+        function toggleSeatMapDrawer() {
+            isMapExpanded = !isMapExpanded;
+            const body = document.getElementById('seatmap-body');
+            const txt = document.getElementById('txt-toggle-map');
+            const icon = document.getElementById('icon-toggle-map');
+
+            if (isMapExpanded) {
+                body.classList.remove('hidden');
+                txt.textContent = 'Sembunyikan';
+                icon.setAttribute('data-lucide', 'chevron-down');
+            } else {
+                body.classList.add('hidden');
+                txt.textContent = 'Buka Denah';
+                icon.setAttribute('data-lucide', 'chevron-up');
+            }
+            lucide.createIcons();
+        }
+
+        function toggleMobileInfoCard() {
+            const card = document.getElementById('seat-info-card');
+            card.classList.toggle('hidden');
+        }
+
+        function openCheckoutModal() {
+            if (!selectedSeat || selectedSeat.isSold) return;
+            document.getElementById('modal-zone').textContent = selectedSeat.zone.name;
+            document.getElementById('modal-seat').textContent = `Baris ${selectedSeat.row} • Kursi ${selectedSeat.number}`;
+            document.getElementById('modal-price').textContent = selectedSeat.zone.priceFormatted;
+
+            const modal = document.getElementById('checkout-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeCheckoutModal() {
+            const modal = document.getElementById('checkout-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmBookingSimulation() {
+            closeCheckoutModal();
+            const toast = document.getElementById('toast-notification');
+            const msg = document.getElementById('toast-message');
+            msg.textContent = `Kursi ${selectedSeat.id} (${selectedSeat.zone.name}) berhasil dikunci!`;
+
+            toast.classList.remove('opacity-0', 'translate-y-6');
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-6');
+            }, 3500);
+        }
+
+        // ==========================================
+        // 11. ANIMATION LOOP & RESIZE HANDLER
+        // ==========================================
+        const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+        const targetQuat = new THREE.Quaternion();
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.1);
+            const elapsed = clock.getElapsedTime();
+
+            // Animasi buka/tutup tirai panggung secara halus
+            leftCurtain.scale.x = THREE.MathUtils.lerp(leftCurtain.scale.x, curtainTargetScale, dt * 3.5);
+            rightCurtain.scale.x = THREE.MathUtils.lerp(rightCurtain.scale.x, -curtainTargetScale, dt * 3.5);
+
+            // Animasi lampu panggung berdenyut halus saat mode show
+            if (isShowLighting) {
+                stageSpotLeft.intensity = 1.7 + Math.sin(elapsed * 1.8) * 0.25;
+                stageSpotRight.intensity = 1.7 + Math.cos(elapsed * 1.8) * 0.25;
+            }
+
+            // Update posisi & rotasi kamera
+            if (cameraMode === 'POV') {
+                currentCamPos.lerp(targetCamPos, dt * 5.0);
+                camera.position.copy(currentCamPos);
+
+                euler.set(basePitch + userPitchOffset, baseYaw + userYawOffset, 0, 'YXZ');
+                targetQuat.setFromEuler(euler);
+                camera.quaternion.slerp(targetQuat, dt * 8.0);
+            } else {
+                // Overview mode mengorbit auditorium
+                const focusPoint = new THREE.Vector3(0, 2.5, -5.5);
+                const ox = focusPoint.x + Math.sin(overviewYaw) * Math.cos(overviewPitch) * overviewDist;
+                const oy = focusPoint.y - Math.sin(overviewPitch) * overviewDist;
+                const oz = focusPoint.z + Math.cos(overviewYaw) * Math.cos(overviewPitch) * overviewDist;
+
+                const overviewTargetPos = new THREE.Vector3(ox, oy, oz);
+                currentCamPos.lerp(overviewTargetPos, dt * 4.5);
+                camera.position.copy(currentCamPos);
+                camera.lookAt(focusPoint);
+            }
+
+            // Smooth FOV zoom
+            if (Math.abs(camera.fov - targetFov) > 0.05) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6.0);
+                camera.updateProjectionMatrix();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function () {
+            // Pilih kursi default B-6 (VIP Tengah) saat pertama kali dibuka
+            selectSeat('B-6');
+
+            // Hilangkan loading screen
+            setTimeout(() => {
+                const loader = document.getElementById('loading-screen');
+                loader.style.opacity = '0';
+                setTimeout(() => loader.remove(), 700);
+            }, 400);
+
+            animate();
+        };
+    </script>
+</body>
+</html>
